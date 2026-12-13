@@ -421,9 +421,9 @@ def memoize_stampede(
 
         def timer(*args, **kwargs):
             """Time execution of `func` and return result and time delta."""
-            start = time.time()
+            start = time.monotonic()
             result = func(*args, **kwargs)
-            delta = time.time() - start
+            delta = time.monotonic() - start
             return result, delta
 
         @functools.wraps(func)
