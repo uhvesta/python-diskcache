@@ -100,7 +100,25 @@ def test_memoize_stampede(cache):
         state['num'] += 1
         return num
 
-    start = time.time()
-    while (time.time() - start) < 1:
+    start = time.monotonic()
+    while (time.monotonic() - start) < 1:
         worker(100)
     assert state['num'] > 0
+
+
+def test_memoize_stampede_clock_jump(cache, monkeypatch):
+    # Ensure wall-clock backward jumps during function execution do not
+    # produce a negative duration delta in memoize_stampede.
+    current = [1000.0]
+    monkeypatch.setattr(time, 'time', lambda: current[0])
+
+    @dc.memoize_stampede(cache, 10)
+    def worker(num):
+        current[0] = 900.0
+        return num * 2
+
+    assert worker(21) == 42
+    key = worker.__cache_key__(21)
+    result, delta = cache.get(key)
+    assert result == 42
+    assert delta >= 0
