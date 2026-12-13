@@ -660,14 +660,14 @@ class Cache:
         # See Issue #85 for and tests/issue_85.py for more details.
 
         def _execute_with_retry(statement, *args, **kwargs):
-            start = time.time()
+            start = time.monotonic()
             while True:
                 try:
                     return sql(statement, *args, **kwargs)
                 except sqlite3.OperationalError as exc:
                     if str(exc) != 'database is locked':
                         raise
-                    diff = time.time() - start
+                    diff = time.monotonic() - start
                     if diff > 60:
                         raise
                     time.sleep(0.001)
@@ -2427,7 +2427,7 @@ class Cache:
             # journal_mode can take a long time or may not work after
             # tables have been created.
 
-            start = time.time()
+            start = time.monotonic()
             while True:
                 try:
                     try:
@@ -2443,7 +2443,7 @@ class Cache:
                 except sqlite3.OperationalError as exc:
                     if str(exc) != 'database is locked':
                         raise
-                    diff = time.time() - start
+                    diff = time.monotonic() - start
                     if diff > 60:
                         raise
                     time.sleep(0.001)
