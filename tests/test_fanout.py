@@ -683,3 +683,41 @@ def test_custom_filename_disk():
             assert content == str(count) * int(1e5)
 
     shutil.rmtree(cache.directory, ignore_errors=True)
+
+
+def test_cache_deque_index_concurrent(cache):
+    caches = []
+    deques = []
+    indexes = []
+    barrier = threading.Barrier(2)
+
+    def worker():
+        barrier.wait()
+        caches.append(cache.cache('sub'))
+        deques.append(cache.deque('sub'))
+        indexes.append(cache.index('sub'))
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(caches) == 2 and caches[0] is caches[1]
+    assert len(deques) == 2 and deques[0] is deques[1]
+    assert len(indexes) == 2 and indexes[0] is indexes[1]
+
+
+def test_close_subcaches():
+    with dc.FanoutCache() as cache:
+        subcache = cache.cache('sub')
+        deque = cache.deque('sub')
+        index = cache.index('sub')
+        assert getattr(subcache._local, 'con', None) is not None
+        assert getattr(deque._cache._local, 'con', None) is not None
+        assert getattr(index._cache._local, 'con', None) is not None
+
+    assert getattr(subcache._local, 'con', None) is None
+    assert getattr(deque._cache._local, 'con', None) is None
+    assert getattr(index._cache._local, 'con', None) is None
+    shutil.rmtree(cache.directory, ignore_errors=True)

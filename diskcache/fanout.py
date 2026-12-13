@@ -7,6 +7,7 @@ import operator
 import os.path as op
 import sqlite3
 import tempfile
+import threading
 import time
 
 from .core import DEFAULT_SETTINGS, ENOVAL, Cache, Disk, Timeout
@@ -54,6 +55,7 @@ class FanoutCache:
         self._caches = {}
         self._deques = {}
         self._indexes = {}
+        self._lock = threading.RLock()
 
     @property
     def directory(self):
@@ -516,9 +518,16 @@ class FanoutCache:
         """Close database connection."""
         for shard in self._shards:
             shard.close()
-        self._caches.clear()
-        self._deques.clear()
-        self._indexes.clear()
+        with self._lock:
+            for subcache in self._caches.values():
+                subcache.close()
+            for deque in self._deques.values():
+                deque.cache.close()
+            for index in self._indexes.values():
+                index.cache.close()
+            self._caches.clear()
+            self._deques.clear()
+            self._indexes.clear()
 
     def __enter__(self):
         return self
@@ -597,21 +606,22 @@ class FanoutCache:
         :return: Cache with given name
 
         """
-        _caches = self._caches
+        with self._lock:
+            _caches = self._caches
 
-        try:
-            return _caches[name]
-        except KeyError:
-            parts = name.split('/')
-            directory = op.join(self._directory, 'cache', *parts)
-            temp = Cache(
-                directory=directory,
-                timeout=timeout,
-                disk=self._disk if disk is None else Disk,
-                **settings,
-            )
-            _caches[name] = temp
-            return temp
+            try:
+                return _caches[name]
+            except KeyError:
+                parts = name.split('/')
+                directory = op.join(self._directory, 'cache', *parts)
+                temp = Cache(
+                    directory=directory,
+                    timeout=timeout,
+                    disk=self._disk if disk is None else Disk,
+                    **settings,
+                )
+                _caches[name] = temp
+                return temp
 
     def deque(self, name, maxlen=None):
         """Return Deque with given `name` in subdirectory.
@@ -631,21 +641,22 @@ class FanoutCache:
         :return: Deque with given name
 
         """
-        _deques = self._deques
+        with self._lock:
+            _deques = self._deques
 
-        try:
-            return _deques[name]
-        except KeyError:
-            parts = name.split('/')
-            directory = op.join(self._directory, 'deque', *parts)
-            cache = Cache(
-                directory=directory,
-                disk=self._disk,
-                eviction_policy='none',
-            )
-            deque = Deque.fromcache(cache, maxlen=maxlen)
-            _deques[name] = deque
-            return deque
+            try:
+                return _deques[name]
+            except KeyError:
+                parts = name.split('/')
+                directory = op.join(self._directory, 'deque', *parts)
+                cache = Cache(
+                    directory=directory,
+                    disk=self._disk,
+                    eviction_policy='none',
+                )
+                deque = Deque.fromcache(cache, maxlen=maxlen)
+                _deques[name] = deque
+                return deque
 
     def index(self, name):
         """Return Index with given `name` in subdirectory.
@@ -667,21 +678,22 @@ class FanoutCache:
         :return: Index with given name
 
         """
-        _indexes = self._indexes
+        with self._lock:
+            _indexes = self._indexes
 
-        try:
-            return _indexes[name]
-        except KeyError:
-            parts = name.split('/')
-            directory = op.join(self._directory, 'index', *parts)
-            cache = Cache(
-                directory=directory,
-                disk=self._disk,
-                eviction_policy='none',
-            )
-            index = Index.fromcache(cache)
-            _indexes[name] = index
-            return index
+            try:
+                return _indexes[name]
+            except KeyError:
+                parts = name.split('/')
+                directory = op.join(self._directory, 'index', *parts)
+                cache = Cache(
+                    directory=directory,
+                    disk=self._disk,
+                    eviction_policy='none',
+                )
+                index = Index.fromcache(cache)
+                _indexes[name] = index
+                return index
 
 
 FanoutCache.memoize = Cache.memoize  # type: ignore
