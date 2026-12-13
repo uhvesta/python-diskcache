@@ -1405,3 +1405,47 @@ def test_memoize_iter(cache):
     assert len(cache) == 3
     for key in cache:
         assert cache[key] == 6
+
+
+def test_sql_retry_clock_jump(cache, monkeypatch):
+    current = [1000.0]
+    monkeypatch.setattr(time, 'time', lambda: current[0])
+
+    real_sql = cache._sql
+    calls = [0]
+
+    def flaky_sql(statement, *args, **kwargs):
+        calls[0] += 1
+        if calls[0] == 1:
+            current[0] += 120.0
+            raise sqlite3.OperationalError('database is locked')
+        return real_sql(statement, *args, **kwargs)
+
+    with mock.patch.object(
+        type(cache), '_sql', new_callable=mock.PropertyMock, return_value=flaky_sql
+    ):
+        rows = cache._sql_retry('SELECT 1').fetchall()
+        assert rows == [(1,)]
+        assert calls[0] == 2
+
+
+def test_reset_pragma_clock_jump(cache, monkeypatch):
+    current = [1000.0]
+    monkeypatch.setattr(time, 'time', lambda: current[0])
+
+    real_sql = cache._sql
+    calls = [0]
+
+    def flaky_sql(statement, *args, **kwargs):
+        if statement.startswith('PRAGMA'):
+            calls[0] += 1
+            if calls[0] == 1:
+                current[0] += 120.0
+                raise sqlite3.OperationalError('database is locked')
+        return real_sql(statement, *args, **kwargs)
+
+    with mock.patch.object(
+        type(cache), '_sql', new_callable=mock.PropertyMock, return_value=flaky_sql
+    ):
+        cache.reset('sqlite_cache_size', 8192, update=False)
+        assert calls[0] >= 2
